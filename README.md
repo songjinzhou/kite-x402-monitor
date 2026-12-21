@@ -1,0 +1,42 @@
+# Kite x402 Monitor
+
+Check whether a paid HTTP route advertises an x402 v2 exact offer for Kite.
+Run once per scheduled check and collect one JSON line per invocation. No wallet,
+payment signature, or API key is required. Node.js 22 or newer, no dependencies.
+
+## Usage
+
+Start a local Kite x402 Hono testnet service with a protected echo route, then run
+
+```sh
+node cli.js testnet http://127.0.0.1:3000/v1/echo
+npm test
+```
+
+Replace the example endpoint with your own service. Choose mainnet or testnet
+explicitly. For periodic checks, run the command from a scheduler and append
+stdout to a JSONL file. Use a separate file per endpoint. Reports omit URLs.
+
+An unpaid GET has a five-second timeout. The monitor does not follow redirects.
+It checks HTTP 402, a base64 Payment-Required header and the first matching
+valid exact offer. Each sample contains a UTC timestamp, HTTP status, elapsed
+milliseconds, chain and result code. Successful samples include the network,
+token and both atomic and decimal amounts as strings.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | A matching offer was advertised |
+| 1 | Timeout, transport error, unexpected status, malformed challenge or no valid matching offer |
+| 2 | Invalid CLI arguments or unexpected execution failure |
+
+## Network reference
+
+The [Hono network definitions](https://github.com/BrKDDD/kite-x402-hono/blob/2cd5ff92657881e09639abcf73b1d6e8d53bd293/src/networks.ts)
+pin USDC.e on eip155:2366 (6 decimals) and pieUSD on eip155:2368 (18 decimals).
+Tests use loopback HTTP servers. A local interoperability check on 2026-12-21
+against the Hono test harness at that revision returned 402 with 0.001 pieUSD
+(1000000000000000 atomic units) and no verify, upstream or settle events.
+
+Only check trusted endpoints you operate or have permission to monitor.
+An advertised quote cannot confirm the intended merchant, upstream availability
+or settlement. Never use a successful check as payment authorization.

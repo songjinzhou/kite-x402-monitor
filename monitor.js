@@ -1,0 +1,98 @@
+// Kite payment assets, pinned to the network definitions linked in README.
+const chains = {
+  mainnet: [
+    "eip155:2366",
+    "0x7ab6f3ed87c42ef0adb67ed95090f8bf5240149e",
+    6,
+    "USDC.e",
+  ],
+  testnet: [
+    "eip155:2368",
+    "0x38129cf4ce5e183eff248f42a7d345bb1b47621a",
+    18,
+    "pieUSD",
+  ],
+};
+
+function quote(header, chain) {
+  if (!header || header.length > 16384) return { code: "invalid_header" };
+  const bytes = Buffer.from(header, "base64");
+  if (bytes.toString("base64") !== header) return { code: "invalid_header" };
+  let data;
+  try {
+    data = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
+  } catch {
+    return { code: "invalid_header" };
+  }
+  if (data?.x402Version !== 2 || !Array.isArray(data.accepts))
+    return { code: "invalid_challenge" };
+  const [network, asset, decimals, token] = chains[chain];
+  const offers = data.accepts.filter(
+    (o) =>
+      o?.network === network &&
+      o.scheme === "exact" &&
+      typeof o.asset === "string" &&
+      o.asset.toLowerCase() === asset,
+  );
+  if (!offers.length) return { code: "no_kite_offer" };
+  const valid = offers.find(
+    (o) =>
+      typeof o.amount === "string" &&
+      /^[1-9]\d{0,77}$/.test(o.amount) &&
+      BigInt(o.amount) < 1n << 256n &&
+      typeof o.payTo === "string" &&
+      /^0x[0-9a-f]{40}$/i.test(o.payTo) &&
+      !/^0x0+$/i.test(o.payTo) &&
+      Number.isSafeInteger(o.maxTimeoutSeconds) &&
+      o.maxTimeoutSeconds > 0,
+  );
+  if (!valid) return { code: "invalid_offer" };
+  const digits = valid.amount.padStart(decimals + 1, "0");
+  const amount = (
+    digits.slice(0, -decimals) +
+    "." +
+    digits.slice(-decimals)
+  ).replace(/\.?0+$/, "");
+  return { code: "ok", network, token, amount, atomic: valid.amount };
+}
+
+export async function monitor(endpoint, chain, timeoutMs = 5000) {
+  const url = new URL(endpoint);
+  if (
+    !Object.hasOwn(chains, chain) ||
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.hash
+  )
+    throw new Error("Invalid target");
+  const signal = AbortSignal.timeout(timeoutMs);
+  const checkedAt = new Date().toISOString();
+  const start = performance.now();
+  let response;
+  let result;
+  try {
+    response = await fetch(url, {
+      signal,
+      redirect: "manual",
+      credentials: "omit",
+      cache: "no-store",
+    });
+    result =
+      response.status === 402
+        ? quote(response.headers.get("payment-required"), chain)
+        : { code: "unexpected_status" };
+  } catch (error) {
+    if (!signal.aborted && !(error instanceof TypeError)) throw error;
+    result = { code: signal.aborted ? "timeout" : "unreachable" };
+  } finally {
+    await response?.body?.cancel().catch(() => {});
+  }
+  return {
+    checkedAt,
+    chain,
+    status: response?.status ?? null,
+    latencyMs: Math.round(performance.now() - start),
+    ...result,
+  };
+}
