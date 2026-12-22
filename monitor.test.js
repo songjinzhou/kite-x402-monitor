@@ -141,3 +141,49 @@ test("CLI reports a single atomic unit over the testnet ceiling", async (t) => {
   );
   await assert.rejects(run("abc"), { code: 2 });
 });
+
+test("CLI alerts on slow quotes while retaining price and HTTP failures", async (t) => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  let calls = 0;
+  const url = await serve(t, (_, res) => {
+    calls++;
+    setTimeout(
+      () => (calls === 4 ? res.writeHead(503).end() : reply(res, [offer])),
+      35,
+    );
+  });
+  const run = (...args) =>
+    promisify(execFile)(process.execPath, ["cli.js", "mainnet", url, ...args], {
+      cwd: new URL(".", import.meta.url),
+    });
+  const flag = "--max-latency-ms";
+  for (const args of [
+    [flag],
+    [flag, "0"],
+    [flag, "1.5"],
+    [flag, "5", flag, "6"],
+    ["--unknown", "1"],
+  ]) {
+    await assert.rejects(run(...args), { code: 2 });
+  }
+  assert.equal(calls, 0);
+  const quick = JSON.parse((await run(flag, "5000")).stdout);
+  assert.equal(quick.latencyExceeded, false);
+  assert.equal(quick.code, "ok");
+  for (const [args, code] of [
+    [[flag, "1"], "latency_exceeded"],
+    [["--max-price", "0", flag, "1"], "price_exceeded"],
+    [[flag, "1", "--max-price", "0"], "unexpected_status"],
+  ]) {
+    await assert.rejects(run(...args), (error) => {
+      const data = JSON.parse(error.stdout);
+      assert.equal(error.code, 1);
+      assert.equal(data.code, code);
+      assert.equal(data.latencyExceeded, true);
+      assert.equal(data.maxLatencyMs, 1);
+      assert.ok(data.latencyMs > 1);
+      return true;
+    });
+  }
+});

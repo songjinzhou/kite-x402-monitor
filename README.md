@@ -55,3 +55,16 @@ The monitor compares integer atomic units, preserving even a one-unit difference
 Use a nonnegative decimal with at most 6 fractional places for mainnet or 18
 for testnet. Invalid limits exit with status 2 before sending a request.
 Omit the flag to check availability alone.
+
+## Alert on slow responses
+
+```sh
+node cli.js testnet http://127.0.0.1:3000/v1/echo --max-latency-ms 750 --max-price 0.001
+```
+
+Use a positive integer number of milliseconds. The monitor still waits up to
+five seconds for the response so a slow service can return a useful quote.
+When the reported latency exceeds the limit, an otherwise successful check
+returns `latency_exceeded` and exits with status 1. Price and HTTP failures keep
+their original codes. Check `latencyExceeded` for a concurrent latency alert.
+Omitting the flag preserves the original JSON format.
