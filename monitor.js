@@ -56,7 +56,22 @@ function quote(header, chain) {
   return { code: "ok", network, token, amount, atomic: valid.amount };
 }
 
-export async function monitor(endpoint, chain, timeoutMs = 5000) {
+function parseLimit(value, decimals) {
+  if (
+    typeof value !== "string" ||
+    value.length > 80 ||
+    !/^(0|[1-9]\d*)(\.\d+)?$/.test(value)
+  )
+    throw new RangeError("Invalid token limit");
+  const [whole, fraction = ""] = value.split(".");
+  if (fraction.length > decimals)
+    throw new RangeError("Excess token precision");
+  const limit = BigInt(whole + fraction.padEnd(decimals, "0"));
+  if (limit >= 1n << 256n) throw new RangeError("Token limit out of range");
+  return limit;
+}
+
+export async function monitor(endpoint, chain, timeoutMs = 5000, maxPrice) {
   const url = new URL(endpoint);
   if (
     !Object.hasOwn(chains, chain) ||
@@ -66,6 +81,8 @@ export async function monitor(endpoint, chain, timeoutMs = 5000) {
     url.hash
   )
     throw new Error("Invalid target");
+  const limit =
+    maxPrice === undefined ? undefined : parseLimit(maxPrice, chains[chain][2]);
   const signal = AbortSignal.timeout(timeoutMs);
   const checkedAt = new Date().toISOString();
   const start = performance.now();
@@ -87,6 +104,10 @@ export async function monitor(endpoint, chain, timeoutMs = 5000) {
     result = { code: signal.aborted ? "timeout" : "unreachable" };
   } finally {
     await response?.body?.cancel().catch(() => {});
+  }
+  if (result.code === "ok" && limit !== undefined) {
+    result.maxPrice = maxPrice;
+    if (BigInt(result.atomic) > limit) result.code = "price_exceeded";
   }
   return {
     checkedAt,

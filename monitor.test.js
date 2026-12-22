@@ -86,3 +86,58 @@ test("limits wait time", async (t) => {
 test("rejects credentials before fetch", async () => {
   await assert.rejects(monitor("https://user:pass@example.org", "mainnet"));
 });
+
+test("price ceiling is inclusive and exact above Number.MAX_SAFE_INTEGER", async (t) => {
+  const url = await serve(t, (_, res) => reply(res, [offer]));
+  for (const [price, code] of [
+    ["9007199254740993", "price_exceeded"],
+    ["9007199254740993.000001", "ok"],
+    ["9007199254740993.000002", "ok"],
+    ["0", "price_exceeded"],
+  ]) {
+    const result = await monitor(url, "mainnet", 5000, price);
+    assert.equal(result.code, code);
+    assert.equal(result.maxPrice, price);
+    assert.equal(result.atomic, offer.amount);
+  }
+});
+test("invalid limits fail before contacting the endpoint", async (t) => {
+  let calls = 0;
+  const url = await serve(t, (_, res) => {
+    calls++;
+    reply(res, [offer]);
+  });
+  for (const price of ["-1", "1e3", "1.0000001", "1.", "", 1, "9".repeat(78)]) {
+    await assert.rejects(monitor(url, "mainnet", 5000, price), RangeError);
+  }
+  assert.equal(calls, 0);
+});
+test("CLI reports a single atomic unit over the testnet ceiling", async (t) => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const url = await serve(t, (_, res) =>
+    reply(res, [
+      {
+        ...offer,
+        network: "eip155:2368",
+        asset: "0x38129cf4CE5E183eFF248F42A7D345Bb1B47621A",
+        amount: "1000000000000001",
+      },
+    ]),
+  );
+  const run = (price) =>
+    promisify(execFile)(
+      process.execPath,
+      ["cli.js", "testnet", url, "--max-price", price],
+      { cwd: new URL(".", import.meta.url) },
+    );
+  await assert.rejects(
+    run("0.001"),
+    (e) => e.code === 1 && JSON.parse(e.stdout).code === "price_exceeded",
+  );
+  assert.equal(
+    JSON.parse((await run("0.001000000000000001")).stdout).code,
+    "ok",
+  );
+  await assert.rejects(run("abc"), { code: 2 });
+});

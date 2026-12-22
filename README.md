@@ -40,3 +40,18 @@ against the Hono test harness at that revision returned 402 with 0.001 pieUSD
 Only check trusted endpoints you operate or have permission to monitor.
 An advertised quote cannot confirm the intended merchant, upstream availability
 or settlement. Never use a successful check as payment authorization.
+
+## Alert on price changes
+
+Set an inclusive ceiling for the first valid matching offer in token units.
+
+```sh
+node cli.js testnet http://127.0.0.1:3000/v1/echo --max-price 0.001
+```
+
+A quote above 0.001 pieUSD returns `price_exceeded` and exit status 1.
+The JSON includes both the advertised price and the configured `maxPrice`.
+The monitor compares integer atomic units, preserving even a one-unit difference.
+Use a nonnegative decimal with at most 6 fractional places for mainnet or 18
+for testnet. Invalid limits exit with status 2 before sending a request.
+Omit the flag to check availability alone.
