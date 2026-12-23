@@ -14,7 +14,15 @@ const chains = {
   ],
 };
 
-function quote(header, chain) {
+function isRecipient(value) {
+  return (
+    typeof value === "string" &&
+    /^0x[0-9a-f]{40}$/i.test(value) &&
+    !/^0x0+$/i.test(value)
+  );
+}
+
+function quote(header, chain, recipient) {
   if (!header || header.length > 16384) return { code: "invalid_header" };
   const bytes = Buffer.from(header, "base64");
   if (bytes.toString("base64") !== header) return { code: "invalid_header" };
@@ -35,18 +43,21 @@ function quote(header, chain) {
       o.asset.toLowerCase() === asset,
   );
   if (!offers.length) return { code: "no_kite_offer" };
-  const valid = offers.find(
+  const validOffers = offers.filter(
     (o) =>
       typeof o.amount === "string" &&
       /^[1-9]\d{0,77}$/.test(o.amount) &&
       BigInt(o.amount) < 1n << 256n &&
-      typeof o.payTo === "string" &&
-      /^0x[0-9a-f]{40}$/i.test(o.payTo) &&
-      !/^0x0+$/i.test(o.payTo) &&
+      isRecipient(o.payTo) &&
       Number.isSafeInteger(o.maxTimeoutSeconds) &&
       o.maxTimeoutSeconds > 0,
   );
-  if (!valid) return { code: "invalid_offer" };
+  if (!validOffers.length) return { code: "invalid_offer" };
+  const valid =
+    recipient === undefined
+      ? validOffers[0]
+      : validOffers.find((o) => o.payTo.toLowerCase() === recipient);
+  if (!valid) return { code: "recipient_mismatch" };
   const digits = valid.amount.padStart(decimals + 1, "0");
   const amount = (
     digits.slice(0, -decimals) +
@@ -71,7 +82,15 @@ function parseLimit(value, decimals) {
   return limit;
 }
 
-export async function monitor(endpoint, chain, timeoutMs = 5000, maxPrice) {
+export async function monitor(
+  endpoint,
+  chain,
+  timeoutMs = 5000,
+  maxPrice,
+  expectedPayTo,
+) {
+  if (expectedPayTo !== undefined && !isRecipient(expectedPayTo))
+    throw new RangeError("Invalid recipient");
   const url = new URL(endpoint);
   if (
     !Object.hasOwn(chains, chain) ||
@@ -97,7 +116,11 @@ export async function monitor(endpoint, chain, timeoutMs = 5000, maxPrice) {
     });
     result =
       response.status === 402
-        ? quote(response.headers.get("payment-required"), chain)
+        ? quote(
+            response.headers.get("payment-required"),
+            chain,
+            expectedPayTo?.toLowerCase(),
+          )
         : { code: "unexpected_status" };
   } catch (error) {
     if (!signal.aborted && !(error instanceof TypeError)) throw error;

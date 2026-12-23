@@ -187,3 +187,52 @@ test("CLI alerts on slow quotes while retaining price and HTTP failures", async 
     });
   }
 });
+
+test("recipient selection precedes price checks and ignores malformed quotes", async (t) => {
+  const recipient = "0x" + "ab".repeat(20);
+  const url = await serve(t, (_, res) =>
+    reply(res, [
+      offer,
+      { ...offer, payTo: recipient, amount: "0" },
+      { ...offer, payTo: recipient, amount: "250000" },
+    ]),
+  );
+  const inspect = (price) =>
+    monitor(url, "mainnet", 5000, price, "0x" + "AB".repeat(20));
+  const result = await inspect("0.25");
+  assert.equal(result.code, "ok");
+  assert.equal(result.amount, "0.25");
+  assert.equal((await inspect("0.249999")).code, "price_exceeded");
+  assert.equal((await monitor(url, "mainnet")).atomic, offer.amount);
+});
+test("CLI rejects bad recipients locally and reports a change without logging addresses", async (t) => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  let calls = 0;
+  const url = await serve(t, (_, res) => {
+    calls++;
+    reply(res, [offer]);
+  });
+  const run = (address) =>
+    promisify(execFile)(
+      process.execPath,
+      ["cli.js", "mainnet", url, "--pay-to", address],
+      { cwd: new URL(".", import.meta.url) },
+    );
+  for (const address of [
+    "0x1234",
+    "0x" + "0".repeat(40),
+    "0x" + "g".repeat(40),
+  ])
+    await assert.rejects(run(address), { code: 2 });
+  assert.equal(calls, 0);
+  const other = "0x" + "2".repeat(40);
+  await assert.rejects(run(other), (error) => {
+    assert.equal(error.code, 1);
+    assert.equal(JSON.parse(error.stdout).code, "recipient_mismatch");
+    for (const address of [other, offer.payTo])
+      assert.ok(!(error.stdout + error.stderr).includes(address));
+    return true;
+  });
+  assert.equal(JSON.parse((await run(offer.payTo)).stdout).code, "ok");
+});

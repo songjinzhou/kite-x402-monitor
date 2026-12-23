@@ -6,7 +6,7 @@ try {
   for (let i = 0; i < args.length; i += 2) {
     const name = args[i];
     if (
-      !["--max-price", "--max-latency-ms"].includes(name) ||
+      !["--max-price", "--max-latency-ms", "--pay-to"].includes(name) ||
       flags.has(name) ||
       args[i + 1] === undefined
     )
@@ -20,7 +20,13 @@ try {
   )
     throw new Error();
 
-  const result = await monitor(endpoint, chain, 5000, flags.get("--max-price"));
+  const result = await monitor(
+    endpoint,
+    chain,
+    5000,
+    flags.get("--max-price"),
+    flags.get("--pay-to"),
+  );
   if (budget !== undefined) {
     result.maxLatencyMs = Number(budget);
     result.latencyExceeded = result.latencyMs > result.maxLatencyMs;
@@ -31,7 +37,7 @@ try {
   process.exitCode = result.code === "ok" ? 0 : 1;
 } catch {
   console.error(
-    "Usage: node cli.js <testnet|mainnet> <http(s) endpoint> [--max-price <decimal>] [--max-latency-ms <integer>]",
+    "Usage: node cli.js <testnet|mainnet> <http(s) endpoint> [--pay-to <address>] [--max-price <decimal>] [--max-latency-ms <integer>]",
   );
   process.exitCode = 2;
 }

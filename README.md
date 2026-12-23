@@ -68,3 +68,18 @@ When the reported latency exceeds the limit, an otherwise successful check
 returns `latency_exceeded` and exits with status 1. Price and HTTP failures keep
 their original codes. Check `latencyExceeded` for a concurrent latency alert.
 Omitting the flag preserves the original JSON format.
+
+## Detect a change of payment recipient
+
+Pass a known recipient address from your deployment configuration.
+
+```sh
+node cli.js testnet http://127.0.0.1:3000/v1/echo --pay-to "$PAY_TO" --max-price 0.001
+```
+
+The monitor checks the first valid offer for that recipient before applying
+the price ceiling. It compares addresses case-insensitively. If valid offers
+exist only for other recipients, the check reports `recipient_mismatch` and
+exits with status 1. The JSON omits both addresses. A malformed or zero address
+exits with status 2 before the request. Without this option, the first valid
+offer on the selected network still determines the reported price.
