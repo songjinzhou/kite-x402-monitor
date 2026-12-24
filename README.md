@@ -83,3 +83,20 @@ exist only for other recipients, the check reports `recipient_mismatch` and
 exits with status 1. The JSON omits both addresses. A malformed or zero address
 exits with status 2 before the request. Without this option, the first valid
 offer on the selected network still determines the reported price.
+
+## Summarize a monitoring window
+
+Keep one file per service and select the time window before running the report.
+For example, summarize the last 100 checks locally without making HTTP requests.
+
+```sh
+tail -n 100 checks.jsonl | node summary.js
+```
+
+The JSON groups samples by Kite network. Each group includes counts by result
+code, failed checks (all non-ok results), and slow checks including latency
+alerts that coincided with another failure. These counts can overlap.
+The p50Ms and p95Ms fields use nearest rank over all recorded latencies,
+including timeouts. Memory usage grows with sample count. Blank lines are
+ignored. Empty input or malformed records exit with status 2 and no partial
+report. A valid report exits with status 0 even when some checks failed.
