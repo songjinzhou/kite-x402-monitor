@@ -1,5 +1,41 @@
 import { createInterface } from "node:readline";
 
+function timestamp(value) {
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)
+  )
+    throw new Error();
+  const ms = Date.parse(value);
+  if (
+    new Date(ms).toISOString() !==
+    value.replace(/(\d{2}:\d{2}:\d{2})Z$/, "$1.000Z")
+  )
+    throw new Error();
+  return ms;
+}
+
+let since = -Infinity;
+let until = Infinity;
+try {
+  const args = process.argv.slice(2);
+  const seen = new Set();
+  for (let i = 0; i < args.length; i += 2) {
+    const key = args[i];
+    if (seen.has(key)) throw new Error();
+    seen.add(key);
+    if (key === "--since") since = timestamp(args[i + 1]);
+    else if (key === "--until") until = timestamp(args[i + 1]);
+    else throw new Error();
+  }
+  if (since >= until) throw new Error();
+} catch {
+  console.error(
+    "Usage: node summary.js [--since <UTC timestamp>] [--until <UTC timestamp>]",
+  );
+  process.exit(2);
+}
+
 const groups = new Map();
 let line = 0;
 try {
@@ -9,7 +45,8 @@ try {
   })) {
     line++;
     if (!raw.trim()) continue;
-    const { chain, code, latencyMs, latencyExceeded } = JSON.parse(raw);
+    const { chain, code, latencyMs, latencyExceeded, checkedAt } =
+      JSON.parse(raw);
     if (
       !["mainnet", "testnet"].includes(chain) ||
       typeof code !== "string" ||
@@ -19,6 +56,10 @@ try {
       (latencyExceeded !== undefined && typeof latencyExceeded !== "boolean")
     )
       throw new Error();
+    if (since !== -Infinity || until !== Infinity) {
+      const at = timestamp(checkedAt);
+      if (at < since || at >= until) continue;
+    }
     const group = groups.get(chain) ?? {
       codes: Object.create(null),
       times: [],
@@ -29,7 +70,7 @@ try {
     group.times.push(latencyMs);
     groups.set(chain, group);
   }
-  if (!groups.size) throw new Error();
+  if (!groups.size) throw new Error("no samples");
   const report = {};
   for (const [chain, { codes, times, slow }] of groups) {
     times.sort((a, b) => a - b);
@@ -45,7 +86,11 @@ try {
     };
   }
   console.log(JSON.stringify(report));
-} catch {
-  console.error("Invalid or empty monitor input at line " + line);
+} catch (error) {
+  console.error(
+    error.message === "no samples"
+      ? "No samples in reporting window"
+      : "Invalid monitor input at line " + line,
+  );
   process.exitCode = 2;
 }

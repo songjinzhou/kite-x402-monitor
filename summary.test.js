@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 
-const run = (input) =>
-  spawnSync(process.execPath, ["summary.js"], {
+const run = (input, ...args) =>
+  spawnSync(process.execPath, ["summary.js", ...args], {
     cwd: new URL(".", import.meta.url),
     input,
     encoding: "utf8",
@@ -51,4 +51,56 @@ test("bad input does not leak data or emit partial summaries", () => {
     assert.equal(result.stdout, "");
     assert.doesNotMatch(result.stderr, /SECRET/);
   }
+});
+
+test("half-open UTC windows partition unordered samples without double counting", () => {
+  const start = "2026-12-24T00:00:00Z";
+  const end = "2026-12-25T00:00:00Z";
+  const input = [
+    end,
+    "2026-12-24T23:59:59.999Z",
+    start,
+    "2026-12-23T23:59:59.999Z",
+  ]
+    .map((checkedAt, i) =>
+      JSON.stringify({ checkedAt, chain: "testnet", code: "ok", latencyMs: i }),
+    )
+    .join("\n");
+  const result = run(input, "--until", end, "--since", start);
+  assert.equal(result.status, 0);
+  assert.equal(JSON.parse(result.stdout).testnet.samples, 2);
+  assert.equal(JSON.parse(result.stdout).testnet.p95Ms, 2);
+  for (const [flag, value] of [
+    ["--until", start],
+    ["--since", end],
+  ])
+    assert.equal(JSON.parse(run(input, flag, value).stdout).testnet.samples, 1);
+  const empty = run(input, "--since", "2027-01-01T00:00:00Z");
+  assert.equal(empty.status, 2);
+  assert.match(empty.stderr, /No samples/);
+});
+test("invalid windows and undated records produce no partial output", () => {
+  const start = "2026-12-24T00:00:00Z";
+  const row = JSON.stringify({
+    chain: "mainnet",
+    code: "ok",
+    latencyMs: 10,
+    checkedAt: start,
+  });
+  for (const args of [
+    ["--since", "2026-02-30T00:00:00Z"],
+    ["--since", start, "--until", start],
+    ["--since", start, "--since", start],
+    ["--until"],
+    ["--since", "2026-01-01T00:00:00"],
+  ]) {
+    const result = run(row, ...args);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+  }
+  assert.equal(
+    run(row + "\n" + row.replace("checkedAt", "missing"), "--since", start)
+      .status,
+    2,
+  );
 });

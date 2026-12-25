@@ -100,3 +100,18 @@ The p50Ms and p95Ms fields use nearest rank over all recorded latencies,
 including timeouts. Memory usage grows with sample count. Blank lines are
 ignored. Empty input or malformed records exit with status 2 and no partial
 report. A valid report exits with status 0 even when some checks failed.
+
+### Select a UTC reporting window
+
+To summarize December 25 in Beijing (UTC+8), use the two midnight boundaries
+converted from local time.
+
+```sh
+node summary.js --since 2026-12-24T16:00:00Z --until 2026-12-25T16:00:00Z < checks.jsonl
+```
+
+The start is inclusive and the end exclusive. Either bound can be omitted.
+Filtering uses each record's `checkedAt` in any input order. Use UTC timestamps
+ending in Z with seconds and optional three-digit milliseconds. Invalid bounds,
+missing or malformed timestamps during filtering, and windows with no samples
+exit with status 2. Without filters, older records without timestamps still work.
