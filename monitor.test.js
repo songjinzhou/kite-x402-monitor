@@ -236,3 +236,44 @@ test("CLI rejects bad recipients locally and reports a change without logging ad
   });
   assert.equal(JSON.parse((await run(offer.payTo)).stdout).code, "ok");
 });
+
+test("CLI separates the request timeout from latency alerts", async (t) => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  let calls = 0;
+  const url = await serve(t, (_, res) => {
+    calls++;
+    const timer = setTimeout(() => reply(res, [offer]), 150);
+    res.on("close", () => clearTimeout(timer));
+  });
+  const run = (value) =>
+    promisify(execFile)(
+      process.execPath,
+      [
+        "cli.js",
+        "mainnet",
+        url,
+        "--timeout-ms",
+        value,
+        "--max-latency-ms",
+        "1",
+      ],
+      { cwd: new URL(".", import.meta.url) },
+    );
+  for (const invalid of ["0", "-1", "10.5", "300001", "1e2"])
+    await assert.rejects(run(invalid), { code: 2 });
+  assert.equal(calls, 0);
+  for (const [limit, expected] of [
+    ["50", "timeout"],
+    ["300000", "latency_exceeded"],
+  ]) {
+    await assert.rejects(run(limit), (error) => {
+      assert.equal(error.code, 1);
+      const result = JSON.parse(error.stdout);
+      assert.equal(result.code, expected);
+      assert.equal(result.latencyExceeded, true);
+      assert.equal(result.status, expected === "timeout" ? null : 402);
+      return true;
+    });
+  }
+});

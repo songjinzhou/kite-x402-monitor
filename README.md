@@ -17,7 +17,7 @@ Replace the example endpoint with your own service. Choose mainnet or testnet
 explicitly. For periodic checks, run the command from a scheduler and append
 stdout to a JSONL file. Use a separate file per endpoint. Reports omit URLs.
 
-An unpaid GET has a five-second timeout. The monitor does not follow redirects.
+An unpaid GET defaults to a five-second timeout. The monitor does not follow redirects.
 It checks HTTP 402, a base64 Payment-Required header and the first matching
 valid exact offer. Each sample contains a UTC timestamp, HTTP status, elapsed
 milliseconds, chain and result code. Successful samples include the network,
@@ -63,7 +63,7 @@ node cli.js testnet http://127.0.0.1:3000/v1/echo --max-latency-ms 750 --max-pri
 ```
 
 Use a positive integer number of milliseconds. The monitor still waits up to
-five seconds for the response so a slow service can return a useful quote.
+the configured timeout for the response so a slow service can return a useful quote.
 When the reported latency exceeds the limit, an otherwise successful check
 returns `latency_exceeded` and exits with status 1. Price and HTTP failures keep
 their original codes. Check `latencyExceeded` for a concurrent latency alert.
@@ -115,3 +115,15 @@ Filtering uses each record's `checkedAt` in any input order. Use UTC timestamps
 ending in Z with seconds and optional three-digit milliseconds. Invalid bounds,
 missing or malformed timestamps during filtering, and windows with no samples
 exit with status 2. Without filters, older records without timestamps still work.
+
+### Set a request timeout
+
+```sh
+node cli.js testnet http://127.0.0.1:3000/v1/echo --max-latency-ms 750 --timeout-ms 2500
+```
+
+The latency threshold lets a slow quote arrive. The timeout aborts the request
+if headers have not arrived in time. In this example, a valid quote after
+900 ms reports `latency_exceeded`, while a request still waiting at 2500 ms
+reports `timeout`. Both exit with status 1. Use an integer from 1 to 300000
+milliseconds. Invalid values exit with status 2 before sending any request.

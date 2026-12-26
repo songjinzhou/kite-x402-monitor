@@ -6,29 +6,32 @@ try {
   for (let i = 0; i < args.length; i += 2) {
     const name = args[i];
     if (
-      !["--max-price", "--max-latency-ms", "--pay-to"].includes(name) ||
+      !["--max-price", "--max-latency-ms", "--pay-to", "--timeout-ms"].includes(
+        name,
+      ) ||
       flags.has(name) ||
       args[i + 1] === undefined
     )
       throw new Error();
     flags.set(name, args[i + 1]);
   }
-  const budget = flags.get("--max-latency-ms");
-  if (
-    budget !== undefined &&
-    (!/^[1-9]\d*$/.test(budget) || !Number.isSafeInteger(Number(budget)))
-  )
-    throw new Error();
-
+  function milliseconds(name, maximum = Number.MAX_SAFE_INTEGER) {
+    const value = flags.get(name);
+    if (value === undefined) return undefined;
+    if (!/^[1-9]\d*$/.test(value) || Number(value) > maximum) throw new Error();
+    return Number(value);
+  }
+  const budget = milliseconds("--max-latency-ms");
+  const timeout = milliseconds("--timeout-ms", 300000);
   const result = await monitor(
     endpoint,
     chain,
-    5000,
+    timeout,
     flags.get("--max-price"),
     flags.get("--pay-to"),
   );
   if (budget !== undefined) {
-    result.maxLatencyMs = Number(budget);
+    result.maxLatencyMs = budget;
     result.latencyExceeded = result.latencyMs > result.maxLatencyMs;
     if (result.code === "ok" && result.latencyExceeded)
       result.code = "latency_exceeded";
@@ -37,7 +40,7 @@ try {
   process.exitCode = result.code === "ok" ? 0 : 1;
 } catch {
   console.error(
-    "Usage: node cli.js <testnet|mainnet> <http(s) endpoint> [--pay-to <address>] [--max-price <decimal>] [--max-latency-ms <integer>]",
+    "Usage: node cli.js <testnet|mainnet> <http(s) endpoint> [--pay-to <address>] [--max-price <decimal>] [--max-latency-ms <integer>] [--timeout-ms <integer>]",
   );
   process.exitCode = 2;
 }
