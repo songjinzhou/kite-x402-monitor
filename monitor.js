@@ -22,6 +22,25 @@ function isRecipient(value) {
   );
 }
 
+export function isAtomicQuote(value) {
+  return (
+    typeof value === "string" &&
+    /^[1-9]\d{0,77}$/.test(value) &&
+    BigInt(value) < 1n << 256n
+  );
+}
+
+export function tokenAmount(chain, atomic) {
+  const [, , decimals, token] = chains[chain];
+  const digits = atomic.padStart(decimals + 1, "0");
+  const amount = (
+    digits.slice(0, -decimals) +
+    "." +
+    digits.slice(-decimals)
+  ).replace(/\.?0+$/, "");
+  return { token, amount };
+}
+
 function quote(header, chain, recipient) {
   if (!header || header.length > 16384) return { code: "invalid_header" };
   const bytes = Buffer.from(header, "base64");
@@ -34,7 +53,7 @@ function quote(header, chain, recipient) {
   }
   if (data?.x402Version !== 2 || !Array.isArray(data.accepts))
     return { code: "invalid_challenge" };
-  const [network, asset, decimals, token] = chains[chain];
+  const [network, asset] = chains[chain];
   const offers = data.accepts.filter(
     (o) =>
       o?.network === network &&
@@ -45,9 +64,7 @@ function quote(header, chain, recipient) {
   if (!offers.length) return { code: "no_kite_offer" };
   const validOffers = offers.filter(
     (o) =>
-      typeof o.amount === "string" &&
-      /^[1-9]\d{0,77}$/.test(o.amount) &&
-      BigInt(o.amount) < 1n << 256n &&
+      isAtomicQuote(o.amount) &&
       isRecipient(o.payTo) &&
       Number.isSafeInteger(o.maxTimeoutSeconds) &&
       o.maxTimeoutSeconds > 0,
@@ -58,13 +75,12 @@ function quote(header, chain, recipient) {
       ? validOffers[0]
       : validOffers.find((o) => o.payTo.toLowerCase() === recipient);
   if (!valid) return { code: "recipient_mismatch" };
-  const digits = valid.amount.padStart(decimals + 1, "0");
-  const amount = (
-    digits.slice(0, -decimals) +
-    "." +
-    digits.slice(-decimals)
-  ).replace(/\.?0+$/, "");
-  return { code: "ok", network, token, amount, atomic: valid.amount };
+  return {
+    code: "ok",
+    network,
+    ...tokenAmount(chain, valid.amount),
+    atomic: valid.amount,
+  };
 }
 
 function parseLimit(value, decimals) {

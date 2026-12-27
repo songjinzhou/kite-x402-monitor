@@ -127,3 +127,13 @@ if headers have not arrived in time. In this example, a valid quote after
 900 ms reports `latency_exceeded`, while a request still waiting at 2500 ms
 reports `timeout`. Both exit with status 1. Use an integer from 1 to 300000
 milliseconds. Invalid values exit with status 2 before sending any request.
+
+### Interpret the quote range
+
+Each network with at least one recorded quote includes a `quotes` object.
+For example, `{"token":"USDC.e","count":2,"min":"0.001","max":"0.002"}`
+means two quotes were observed in the selected window. Price and latency
+alerts still count when a quote was received. Records without an atomic
+amount affect the check statistics alone. The report compares positive
+uint256 atomic amounts as integers and prints token values as decimal
+strings, preserving single-unit changes even for large amounts.

@@ -1,3 +1,4 @@
+import { isAtomicQuote, tokenAmount } from "./monitor.js";
 import { createInterface } from "node:readline";
 
 function timestamp(value) {
@@ -45,7 +46,7 @@ try {
   })) {
     line++;
     if (!raw.trim()) continue;
-    const { chain, code, latencyMs, latencyExceeded, checkedAt } =
+    const { chain, code, latencyMs, latencyExceeded, checkedAt, atomic } =
       JSON.parse(raw);
     if (
       !["mainnet", "testnet"].includes(chain) ||
@@ -65,6 +66,14 @@ try {
       times: [],
       slow: 0,
     };
+    if (atomic !== undefined) {
+      if (!isAtomicQuote(atomic)) throw new Error();
+      const value = BigInt(atomic);
+      const range = (group.range ??= { min: value, max: value, count: 0 });
+      range.count++;
+      if (value < range.min) range.min = value;
+      if (value > range.max) range.max = value;
+    }
     group.codes[code] = (group.codes[code] ?? 0) + 1;
     if (latencyExceeded || code === "latency_exceeded") group.slow++;
     group.times.push(latencyMs);
@@ -72,7 +81,7 @@ try {
   }
   if (!groups.size) throw new Error("no samples");
   const report = {};
-  for (const [chain, { codes, times, slow }] of groups) {
+  for (const [chain, { codes, times, slow, range }] of groups) {
     times.sort((a, b) => a - b);
     const samples = times.length;
     const percentile = (p) => times[Math.ceil((samples * p) / 100) - 1];
@@ -84,6 +93,11 @@ try {
       p95Ms: percentile(95),
       codes,
     };
+    if (range) {
+      const { token, amount: min } = tokenAmount(chain, String(range.min));
+      const { amount: max } = tokenAmount(chain, String(range.max));
+      report[chain].quotes = { token, count: range.count, min, max };
+    }
   }
   console.log(JSON.stringify(report));
 } catch (error) {

@@ -104,3 +104,40 @@ test("invalid windows and undated records produce no partial output", () => {
     2,
   );
 });
+
+test("reports exact quote ranges per network including price alerts", () => {
+  const row = (chain, atomic, code = "ok") =>
+    JSON.stringify({ chain, code, atomic, latencyMs: 3 });
+  const result = run(
+    [
+      row("mainnet", "9007199254740993000002", "price_exceeded"),
+      row("testnet", "1"),
+      row("mainnet", undefined, "timeout"),
+      row("mainnet", "9007199254740993000001"),
+      row("testnet", "10000000000000000000", "latency_exceeded"),
+    ].join("\n"),
+  );
+  assert.equal(result.status, 0);
+  const report = JSON.parse(result.stdout);
+  assert.deepEqual(report.mainnet.quotes, {
+    token: "USDC.e",
+    count: 2,
+    min: "9007199254740993.000001",
+    max: "9007199254740993.000002",
+  });
+  assert.deepEqual(report.testnet.quotes, {
+    token: "pieUSD",
+    count: 2,
+    min: "0.000000000000000001",
+    max: "10",
+  });
+});
+test("rejects invalid atomic quotes without reporting partial ranges", () => {
+  for (const atomic of [0, "0", "01", "-1", "0.5", String(1n << 256n)]) {
+    const result = run(
+      JSON.stringify({ chain: "mainnet", latencyMs: 1, code: "ok", atomic }),
+    );
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+  }
+});
