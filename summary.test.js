@@ -141,3 +141,53 @@ test("rejects invalid atomic quotes without reporting partial ranges", () => {
     assert.equal(result.stdout, "");
   }
 });
+
+test("failure limits apply independently per network after time filtering", () => {
+  const row = (chain, code, day) =>
+    JSON.stringify({
+      chain,
+      code,
+      latencyMs: 10,
+      checkedAt: "2026-12-" + day + "T00:00:00Z",
+    });
+  const input = [
+    row("mainnet", "timeout", 26),
+    row("testnet", "timeout", 27),
+    row("mainnet", "price_exceeded", 27),
+    row("testnet", "ok", 27),
+  ].join("\n");
+  const args = ["--max-failures", "1"];
+  const atLimit = run(input, ...args, "--since", "2026-12-27T00:00:00Z");
+  assert.equal(atLimit.status, 0);
+  assert.equal(JSON.parse(atLimit.stdout).mainnet.failureLimitExceeded, false);
+  const over = run(input, ...args);
+  assert.equal(over.status, 1);
+  const report = JSON.parse(over.stdout);
+  assert.equal(report.mainnet.maxFailures, 1);
+  assert.equal(report.mainnet.failed, 2);
+  assert.equal(report.mainnet.failureLimitExceeded, true);
+  assert.equal(report.testnet.failureLimitExceeded, false);
+  assert.equal(run(input, "--max-failures", "0").status, 1);
+  assert.equal(run(input).status, 0);
+});
+test("invalid failure limits and broken input retain exit status 2", () => {
+  const input = JSON.stringify({
+    chain: "mainnet",
+    code: "timeout",
+    latencyMs: 50,
+  });
+  for (const args of [
+    [],
+    ["-1"],
+    ["1.5"],
+    ["9007199254740992"],
+    ["0", "--max-failures", "2"],
+  ]) {
+    const result = run(input, "--max-failures", ...args);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+  }
+  const broken = run(input + "\n{", "--max-failures", "0");
+  assert.equal(broken.status, 2);
+  assert.equal(broken.stdout, "");
+});

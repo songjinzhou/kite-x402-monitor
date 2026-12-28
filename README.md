@@ -99,7 +99,7 @@ alerts that coincided with another failure. These counts can overlap.
 The p50Ms and p95Ms fields use nearest rank over all recorded latencies,
 including timeouts. Memory usage grows with sample count. Blank lines are
 ignored. Empty input or malformed records exit with status 2 and no partial
-report. A valid report exits with status 0 even when some checks failed.
+report. By default a valid report exits with status 0 even when some checks failed.
 
 ### Select a UTC reporting window
 
@@ -137,3 +137,16 @@ alerts still count when a quote was received. Records without an atomic
 amount affect the check statistics alone. The report compares positive
 uint256 atomic amounts as integers and prints token values as decimal
 strings, preserving single-unit changes even for large amounts.
+
+### Alert on repeated failures
+
+Allow one failed check per network in the selected window.
+
+```sh
+node summary.js --since 2026-12-27T00:00:00Z --until 2026-12-28T00:00:00Z --max-failures 1 < checks.jsonl
+```
+
+Each non-OK sample counts once. The command prints the complete JSON report
+with `maxFailures` and `failureLimitExceeded` per network. It exits with 1
+if any network exceeds the limit, 0 if all stay within it, or 2 on input
+errors. Use zero to alert on any failure. Omit the flag for reporting alone.
