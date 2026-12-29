@@ -52,8 +52,15 @@ try {
   })) {
     line++;
     if (!raw.trim()) continue;
-    const { chain, code, latencyMs, latencyExceeded, checkedAt, atomic } =
-      JSON.parse(raw);
+    const {
+      chain,
+      code,
+      latencyMs,
+      latencyExceeded,
+      checkedAt,
+      atomic,
+      status,
+    } = JSON.parse(raw);
     if (
       !["mainnet", "testnet"].includes(chain) ||
       typeof code !== "string" ||
@@ -72,6 +79,21 @@ try {
       times: [],
       slow: 0,
     };
+    if (status !== undefined) {
+      if (
+        status !== null &&
+        (!Number.isInteger(status) || status < 100 || status > 599)
+      )
+        throw new Error();
+      const http = (group.http ??= {
+        statuses: {},
+        noResponse: 0,
+        recorded: 0,
+      });
+      http.recorded++;
+      if (status === null) http.noResponse++;
+      else http.statuses[status] = (http.statuses[status] ?? 0) + 1;
+    }
     if (atomic !== undefined) {
       if (!isAtomicQuote(atomic)) throw new Error();
       const value = BigInt(atomic);
@@ -87,7 +109,7 @@ try {
   }
   if (!groups.size) throw new Error("no samples");
   const report = {};
-  for (const [chain, { codes, times, slow, range }] of groups) {
+  for (const [chain, { codes, times, slow, range, http }] of groups) {
     times.sort((a, b) => a - b);
     const samples = times.length;
     const percentile = (p) => times[Math.ceil((samples * p) / 100) - 1];
@@ -105,6 +127,12 @@ try {
       result.failureLimitExceeded = result.failed > maxFailures;
       if (result.failureLimitExceeded) process.exitCode = 1;
     }
+    if (http)
+      report[chain].http = {
+        statuses: http.statuses,
+        noResponse: http.noResponse,
+        unrecorded: samples - http.recorded,
+      };
     if (range) {
       const { token, amount: min } = tokenAmount(chain, String(range.min));
       const { amount: max } = tokenAmount(chain, String(range.max));

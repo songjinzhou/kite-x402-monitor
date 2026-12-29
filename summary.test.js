@@ -191,3 +191,40 @@ test("invalid failure limits and broken input retain exit status 2", () => {
   assert.equal(broken.status, 2);
   assert.equal(broken.stdout, "");
 });
+
+test("HTTP outcomes distinguish missing responses from older records without status", () => {
+  const row = (chain, code, status) =>
+    JSON.stringify({ chain, code, status, latencyMs: 15 });
+  const result = run(
+    [
+      row("mainnet", "ok", 402),
+      row("mainnet", "price_exceeded", 402),
+      row("mainnet", "unexpected_status", 503),
+      row("mainnet", "timeout", null),
+      row("mainnet", "ok"),
+      row("testnet", "unexpected_status", 302),
+    ].join("\n"),
+  );
+  assert.equal(result.status, 0);
+  const report = JSON.parse(result.stdout);
+  assert.deepEqual(report.mainnet.http, {
+    statuses: { 402: 2, 503: 1 },
+    noResponse: 1,
+    unrecorded: 1,
+  });
+  assert.equal(report.mainnet.failed, 3);
+  assert.deepEqual(report.testnet.http, {
+    statuses: { 302: 1 },
+    noResponse: 0,
+    unrecorded: 0,
+  });
+});
+test("invalid HTTP statuses do not produce partial histograms", () => {
+  for (const status of [0, 99, 600, 402.5, "402", false]) {
+    const result = run(
+      JSON.stringify({ chain: "mainnet", code: "ok", latencyMs: 1, status }),
+    );
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+  }
+});

@@ -150,3 +150,13 @@ Each non-OK sample counts once. The command prints the complete JSON report
 with `maxFailures` and `failureLimitExceeded` per network. It exits with 1
 if any network exceeds the limit, 0 if all stay within it, or 2 on input
 errors. Use zero to alert on any failure. Omit the flag for reporting alone.
+
+### Separate HTTP responses from monitoring outcomes
+
+For each network with recorded status data, the summary includes an
+`http` object. For example,
+`{"statuses":{"402":2,"503":1},"noResponse":1,"unrecorded":1}`
+describes five checks. Two received payment challenges, one received HTTP
+503, one received no response, and one older record omitted the status.
+An HTTP 402 can still fail a price or recipient check. Use `codes` for the
+diagnostic verdicts. The HTTP breakdown does not change failure thresholds.
