@@ -160,3 +160,18 @@ describes five checks. Two received payment challenges, one received HTTP
 503, one received no response, and one older record omitted the status.
 An HTTP 402 can still fail a price or recipient check. Use `codes` for the
 diagnostic verdicts. The HTTP breakdown does not change failure thresholds.
+
+### Detect gaps in scheduled checks
+
+For a service checked every five minutes, expect 12 records per hour.
+
+```sh
+node summary.js --since 2026-12-29T09:00:00Z --until 2026-12-29T10:00:00Z --min-samples 12 --max-failures 1 < checks.jsonl
+```
+
+Each network present in the window gets a `minSamples` target and an
+`insufficientSamples` flag. Any shortfall exits with status 1, even when
+every recorded check passed. Failed checks still count as samples. Use a
+positive integer. This counts rows and does not deduplicate timestamps.
+Use one file per expected network to catch a completely absent network.
+An empty window exits with status 2. Alert on both nonzero statuses.

@@ -228,3 +228,56 @@ test("invalid HTTP statuses do not produce partial histograms", () => {
     assert.equal(result.stdout, "");
   }
 });
+
+test("sample minimum checks coverage independently of failures after filtering", () => {
+  const row = (chain, code, day) =>
+    JSON.stringify({
+      chain,
+      code,
+      latencyMs: 5,
+      checkedAt: "2026-12-" + day + "T00:00:00Z",
+    });
+  const input = [
+    row("testnet", "ok", 28),
+    row("testnet", "ok", 29),
+    row("mainnet", "ok", 29),
+    row("mainnet", "timeout", 29),
+  ].join("\n");
+  const args = ["--min-samples", "2"];
+  assert.equal(run(input, ...args).status, 0);
+  const result = run(
+    input,
+    ...args,
+    "--since",
+    "2026-12-29T00:00:00Z",
+    "--max-failures",
+    "0",
+  );
+  assert.equal(result.status, 1);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.testnet.minSamples, 2);
+  assert.equal(report.testnet.insufficientSamples, true);
+  assert.equal(report.testnet.failureLimitExceeded, false);
+  assert.equal(report.mainnet.insufficientSamples, false);
+  assert.equal(report.mainnet.failureLimitExceeded, true);
+  assert.equal(
+    run(input, ...args, "--since", "2026-12-29T00:00:00Z").status,
+    1,
+  );
+});
+test("invalid sample counts and empty windows stay input errors", () => {
+  const input = JSON.stringify({ chain: "mainnet", code: "ok", latencyMs: 1 });
+  for (const args of [
+    [],
+    ["0"],
+    ["-1"],
+    ["1.5"],
+    ["1", "--min-samples", "2"],
+    ["9007199254740992"],
+  ]) {
+    const result = run(input, "--min-samples", ...args);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+  }
+  assert.equal(run("", "--min-samples", "1").status, 2);
+});

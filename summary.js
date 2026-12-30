@@ -17,6 +17,7 @@ function timestamp(value) {
 }
 
 let maxFailures;
+let minSamples;
 let since = -Infinity;
 let until = Infinity;
 try {
@@ -28,17 +29,20 @@ try {
     seen.add(key);
     if (key === "--since") since = timestamp(args[i + 1]);
     else if (key === "--until") until = timestamp(args[i + 1]);
-    else if (key === "--max-failures") {
+    else if (key === "--max-failures" || key === "--min-samples") {
       const value = args[i + 1];
       if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value)))
         throw new Error();
-      maxFailures = Number(value);
+      if (key === "--min-samples") {
+        if (value === "0") throw new Error();
+        minSamples = Number(value);
+      } else maxFailures = Number(value);
     } else throw new Error();
   }
   if (since >= until) throw new Error();
 } catch {
   console.error(
-    "Usage: node summary.js [--since <UTC timestamp>] [--until <UTC timestamp>] [--max-failures <count>]",
+    "Usage: node summary.js [--since <UTC timestamp>] [--until <UTC timestamp>] [--max-failures <count>] [--min-samples <count>]",
   );
   process.exit(2);
 }
@@ -121,6 +125,12 @@ try {
       p95Ms: percentile(95),
       codes,
     };
+    if (minSamples !== undefined) {
+      const result = report[chain];
+      result.minSamples = minSamples;
+      result.insufficientSamples = samples < minSamples;
+      if (result.insufficientSamples) process.exitCode = 1;
+    }
     if (maxFailures !== undefined) {
       const result = report[chain];
       result.maxFailures = maxFailures;
