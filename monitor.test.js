@@ -277,3 +277,25 @@ test("CLI separates the request timeout from latency alerts", async (t) => {
     });
   }
 });
+
+test("rejects ambiguous targets before GET and preserves encoded route data", async (t) => {
+  const paths = [];
+  const url = await serve(t, (req, res) => {
+    paths.push(req.url);
+    reply(res, [offer]);
+  });
+  for (const target of [
+    url.replace("http://", "http:/"),
+    url.replace("http://", "http:///"),
+    url.replace("/v1/", "\\v1/"),
+    url.replace("/echo", "\\echo"),
+    url.replace("echo", "ec\nho"),
+    url + "#",
+  ]) {
+    await assert.rejects(monitor(target, "mainnet"), /Invalid target/);
+  }
+  assert.deepEqual(paths, []);
+  const exact = url + "%5Cpart?pattern=a%5Cb";
+  assert.equal((await monitor(exact, "mainnet")).code, "ok");
+  assert.deepEqual(paths, ["/v1/echo%5Cpart?pattern=a%5Cb"]);
+});

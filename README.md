@@ -175,3 +175,13 @@ every recorded check passed. Failed checks still count as samples. Use a
 positive integer. This counts rows and does not deduplicate timestamps.
 Use one file per expected network to catch a completely absent network.
 An empty window exits with status 2. Alert on both nonzero statuses.
+
+### Preserve the intended request path
+
+Supply an absolute HTTP or HTTPS URL with two slashes after the scheme.
+The monitor rejects missing or extra authority slashes, raw backslashes
+before the query, tabs, line breaks and fragments (including an empty
+trailing #). These checks run before sending the GET. Encode a literal
+backslash in path data as %5C. Pass the original URL string when checking
+configuration files because a constructed URL object may already have
+normalized the path.

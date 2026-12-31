@@ -107,13 +107,21 @@ export async function monitor(
 ) {
   if (expectedPayTo !== undefined && !isRecipient(expectedPayTo))
     throw new RangeError("Invalid recipient");
-  const url = new URL(endpoint);
+  // Check the original text before URL parsing repairs an ambiguous target.
+  const target = String(endpoint);
+  if (
+    !/^https?:\/\/[^/\\?#\s]/i.test(target) ||
+    /[\t\r\n]/.test(target) ||
+    /^[^?#]*\\/.test(target)
+  )
+    throw new Error("Invalid target");
+  const url = new URL(target);
   if (
     !Object.hasOwn(chains, chain) ||
     !["http:", "https:"].includes(url.protocol) ||
     url.username ||
     url.password ||
-    url.hash
+    url.href.includes("#")
   )
     throw new Error("Invalid target");
   const limit =
